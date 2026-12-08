@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kugelwerk – own light effects for Govee ball lights</title>
+<meta name="description" content="Pick a light effect or paint your own and put it on your Govee H6850 ball lights over Bluetooth – right in the browser.">
+<style>
+  :root { --bg: #0b0e16; --karte: #151a26; --rand: #262d3d; --text: #e9ecf3; --leise: #9aa3b5; --akzent: #ffb02e; --ok: #5bd18b; --fehler: #ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.45 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { margin: 8px 0 2px; font-size: 1.7rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  p { margin: 6px 0; }
+  .leise { color: var(--leise); font-size: .92rem; }
+  section, details.karte { background: var(--karte); border: 1px solid var(--rand); border-radius: 16px; padding: 14px; margin: 14px 0; }
+  details.karte > summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; min-height: 32px; }
+  button, input[type=file]::file-selector-button { font: inherit; color: var(--text); background: #222a3b; border: 1px solid var(--rand); border-radius: 12px; padding: 8px 12px; min-height: 44px; cursor: pointer; }
+  button:hover { border-color: #3c4660; }
+  button.an { outline: 2px solid var(--akzent); }
+  button:disabled { opacity: .5; cursor: default; }
+  #los { width: 100%; font-size: 1.2rem; font-weight: 700; padding: 16px; background: var(--akzent); color: #1a1205; border: 0; border-radius: 16px; min-height: 64px; }
+  .zeile { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  canvas { display: block; max-width: 100%; border-radius: 10px; background: #05070d; }
+  .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .kachel { display: flex; flex-direction: column; gap: 4px; padding: 8px; text-align: center; }
+  .kachel canvas { width: 100%; aspect-ratio: 2 / 1; height: auto; }
+  .kachel.an { outline: 3px solid var(--akzent); background: #2a2416; }
+  .kachel .gross { font-size: 2rem; line-height: 1; padding: 14px 0; }
+  #vorschau { width: 100%; max-width: 560px; margin: 0 auto 8px; aspect-ratio: 2 / 1; height: auto; }
+  #kugelmal { width: 100%; max-width: 720px; margin: 0 auto; aspect-ratio: 2 / 1; height: auto; cursor: pointer; touch-action: none; }
+  [hidden] { display: none !important; }
+  .farben { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .farbe { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; border: 2px solid #0008; }
+  .farbe.an { outline: 3px solid #fff; outline-offset: 2px; }
+  .farbe.original { width: auto; border-radius: 20px; padding: 0 12px; background: #222a3b; }
+  input[type=color] { width: 44px; height: 44px; border: 0; background: none; padding: 0; }
+  label.regler { display: grid; grid-template-columns: 6.5em 1fr; gap: 10px; align-items: center; margin: 12px 0; }
+  .skala { display: flex; justify-content: space-between; font-size: .8rem; color: var(--leise); grid-column: 2; margin-top: -8px; }
+  input[type=range] { width: 100%; accent-color: var(--akzent); height: 28px; }
+  #fortschritt { width: 100%; height: 12px; accent-color: var(--akzent); margin-top: 10px; }
+  #stand { margin: 10px 0 0; font-weight: 600; min-height: 1.4em; }
+  #stand.ok { color: var(--ok); } #stand.fehler { color: var(--fehler); }
+  #log { font: 12px/1.4 ui-monospace, monospace; color: var(--leise); white-space: pre-wrap; max-height: 8em; overflow: auto; }
+  #flaeche { width: 100%; cursor: crosshair; touch-action: none; }
+  .malfarbe { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; }
+  .malfarbe.an { outline: 3px solid #fff; }
+  .bilder button { min-width: 44px; }
+  ol.hilfe { padding-left: 1.2em; } ol.hilfe li { margin: 6px 0; }
+  .warnung { border-color: #6b4a12; background: #1f1808; }
+  a { color: var(--akzent); }
+  footer { color: var(--leise); font-size: .85rem; text-align: center; padding: 10px 0 30px; }
+  .vorschau-band { background: #1f1808; border: 1px solid #6b4a12; border-radius: 12px; padding: 8px 12px; font-size: .9rem; margin: 8px 0; }
+  #quelle { width: 100%; max-width: 640px; margin: 0 auto; aspect-ratio: 8 / 5; height: auto; touch-action: none; cursor: grab; }
+  .wahl { display: flex; flex-wrap: wrap; gap: 8px; }
+  .wahl button.an { outline: 2px solid var(--akzent); background: #2a2416; }
+  #gifinfo:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>✨ Kugelwerk</h1>
+  <p class="vorschau-band">🧪 Preview: new picture editor (crop, colours, background, animated GIFs). <a href="../">Back to the normal page</a></p>
+  <p class="leise">Own light effects for the Govee H6850 ball lights. Pick one, tap the big button – done.</p>
+
+  <section>
+    <h2>1. Pick an effect</h2>
+    <div class="kacheln" id="kacheln"></div>
+    <input type="file" id="bild-datei" accept="image/*" hidden>
+    <p class="leise" id="link-hinweis" hidden>🔗 This effect came from a shared link.</p>
+  </section>
+
+  <section id="bildbox" hidden>
+    <h2>📷 Your picture</h2>
+    <p class="leise">Drag to move, pinch or use the slider to zoom. The balls above and below show the result right away.</p>
+    <canvas id="quelle" width="640" height="400" aria-label="Your picture with the part that goes on the balls"></canvas>
+    <label class="regler"><span>Zoom</span><input type="range" id="zoom" min="1" max="6" step="0.05" value="1" aria-label="Zoom"></label>
+    <p id="gifinfo" class="leise"></p>
+    <p><strong>Where does it go?</strong></p>
+    <div class="wahl" role="group" aria-label="Where the picture goes">
+      <button data-breit="0" class="an">Same picture on both balls</button>
+      <button data-breit="1">One wide picture across both</button>
+    </div>
+    <p><strong>How much of the ball?</strong> <span class="leise">– the picture wraps around the ball</span></p>
+    <div class="wahl" role="group" aria-label="How much of the ball">
+      <button data-rund="0" class="an">Front only – the whole motif faces you</button>
+      <button data-rund="1">All around – like a globe</button>
+    </div>
+    <label class="regler"><span>Contrast</span><input type="range" id="kontrast" min="-50" max="100" value="20" aria-label="Contrast"></label>
+    <label class="regler"><span>Colour</span><input type="range" id="saett" min="0" max="250" value="140" aria-label="Colour strength"></label>
+    <p><strong>Number of colours</strong> <span class="leise">– fewer colours look cleaner on 140 LEDs</span></p>
+    <div class="wahl" role="group" aria-label="Number of colours">
+      <button data-farben="4">4</button><button data-farben="8" class="an">8</button><button data-farben="16">16</button><button data-farben="0">All</button>
+    </div>
+    <label class="zeile"><input type="checkbox" id="hgaus" style="width:22px;height:22px"> Switch the background off (only the motif lights up)</label>
+    <p class="leise">💡 Each ball has only 14 × 10 dots: simple motifs with strong colours (emoji, logos, hearts, stars) work best.</p>
+    <div class="zeile">
+      <button id="bild-anders">🖼 Other picture</button>
+      <button id="bild-fertig">✓ Done</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Make it yours</h2>
+    <canvas id="vorschau" width="720" height="360" aria-label="Animated preview of both balls, as they will look"></canvas>
+    <p><strong>Colour</strong></p>
+    <div class="farben" id="farben"></div>
+    <label class="regler"><span>Speed</span><input type="range" id="tempo" min="1" max="10" aria-label="Speed"></label>
+    <div class="regler" style="display:grid;grid-template-columns:6.5em 1fr"><span></span><div class="skala"><span>slow</span><span>fast</span></div></div>
+    <label class="regler"><span>Brightness</span><input type="range" id="hell" min="10" max="100" step="5" aria-label="Brightness"></label>
+    <div class="regler" style="display:grid;grid-template-columns:6.5em 1fr"><span></span><div class="skala"><span>dim</span><span>bright</span></div></div>
+    <label class="zeile"><input type="checkbox" id="weich" style="width:22px;height:22px"> Smooth fades between pictures</label>
+  </section>
+
+  <section>
+    <button id="los">🔵 Put it on my lamp</button>
+    <progress id="fortschritt" max="1" value="0" hidden></progress>
+    <p id="stand" aria-live="polite"></p>
+    <div class="zeile">
+      <button id="teilen">🔗 Share this effect</button>
+      <button id="trennen" hidden>Disconnect</button>
+    </div>
+  </section>
+
+  <details class="karte">
+    <summary>❓ It doesn't work?</summary>
+    <ol class="hilfe">
+      <li>Use <strong>Chrome</strong> on Android or a computer. iPhones and iPads can't do this (Apple doesn't allow Bluetooth in the browser).</li>
+      <li>Switch <strong>Bluetooth</strong> on. On Android, <strong>location</strong> must be on too (Android needs it to find Bluetooth devices).</li>
+      <li><strong>Close the Govee app</strong> completely – the lamp talks to only one phone at a time.</li>
+      <li>Stand within a few metres of the lamp, and make sure the lamp is plugged in.</li>
+      <li>In the list that pops up, choose the lamp (its name starts with <em>ihoment</em> or <em>Govee</em>).</li>
+    </ol>
+    <div id="log" aria-live="polite"></div>
+  </details>
+
+  <details class="karte" id="maler">
+    <summary>✏️ Paint it yourself</summary>
+    <p class="leise">Tap the dots to paint them. Each picture is one step of the animation (up to 10).</p>
+    <div class="zeile" role="group" aria-label="Paint view">
+      <button id="ansicht-kugel" class="an">🔮 On the balls</button>
+      <button id="ansicht-flach">▦ Flat</button>
+      <span class="zeile" id="drehen" style="margin:0">
+        <button id="dreh-l" aria-label="Turn the balls left">‹</button>
+        <button id="dreh-r" aria-label="Turn the balls right">›</button>
+        <span class="leise">turn to paint the back</span>
+      </span>
+    </div>
+    <canvas id="kugelmal" width="720" height="360" aria-label="Both balls: tap a dot to paint it"></canvas>
+    <canvas id="flaeche" width="840" height="320" aria-label="Paint area: left ball 1, right ball 2" hidden></canvas>
+    <div class="zeile" id="malfarben"></div>
+    <div class="zeile">
+      <input type="color" id="eigene" value="#ff8a14" aria-label="Own paint colour">
+      <button data-werkzeug="malen" class="an">✏️ Paint</button>
+      <button data-werkzeug="fuellen">🪣 Fill</button>
+      <button data-werkzeug="radieren">🧽 Erase</button>
+      <label><input type="checkbox" id="gleich"> both balls the same</label>
+    </div>
+    <div class="zeile">
+      <button id="rueck">↶ Undo</button>
+      <button id="leeren">Clear picture</button>
+    </div>
+    <p><strong>Pictures</strong></p>
+    <div class="zeile bilder" id="bilder"></div>
+    <div class="zeile">
+      <button id="bild-neu">＋ New</button>
+      <button id="bild-kopie">⧉ Copy</button>
+      <button id="bild-weg">✕ Delete</button>
+    </div>
+    <div class="zeile">
+      <button id="speichern">💾 Save as file</button>
+      <input type="file" id="laden" accept=".json,application/json" aria-label="Open a saved file">
+    </div>
+  </details>
+
+  <section class="warnung">
+    <p class="leise"><strong>Good to know:</strong> your effect replaces the scene saved on the lamp and keeps playing by itself.
+      To go back to a Govee scene, simply pick it again in the Govee app. Use at your own risk – this is a hobby project, not made by Govee.</p>
+  </section>
+
+  <footer>
+    Kugelwerk by Sprassel · MIT licence · not affiliated with Govee ·
+    <a href="https://github.com/spr4ss3l/kugelwerk">source &amp; how it works</a>
+  </footer>
+</main>
+
+<script>
+"use strict";
+// ------------------------------------------------------------------ film model
+const B = 28, H = 10, MAX = 10;                       // columns 0-13 = ball 1, 14-27 = ball 2
+const PALETTE = ["ff8a14", "ffc21f", "ffe2b0", "ffffff", "ff2020", "ff3c8c", "b040ff", "3060ff", "20c8ff", "20e070", "a0ff20", "000000"];
+const TINTS = ["ff8a14", "ffc21f", "ffffff", "ff2020", "ff3c8c", "b040ff", "3060ff", "20c8ff", "20e070"];
+const F = { frames: [], nr: 0, colour: "ff8a14", tool: "malen", same: false, speed: 5, bright: 80, soft: false, tint: "", wahl: "", undo: [] };
+const $ = (id) => document.getElementById(id);
+const empty = () => "000000".repeat(B * H);
+const toHex = (c) => c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+const fromHex = (s) => [0, 2, 4].map((i) => parseInt(s.substr(i, 2), 16));
+const speedMs = (s) => Math.round(1500 - (Math.max(1, Math.min(10, s)) - 1) * (1300 / 9));
+function pixel(frame, x, y) { return fromHex(frame.substr((y * B + x) * 6, 6)); }
+function setPixel(frame, x, y, hex) { const i = (y * B + x) * 6; return frame.slice(0, i) + hex + frame.slice(i + 6); }
+function rng(seed) { let s = seed; return () => { s = (s * 9301 + 49297) % 233280; return s / 233280; }; }
+function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function frameOf(fn) { let s = ""; for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) s += toHex(fn(x, y) || [0, 0, 0]); return s; }
+function hsv(h, s, v) { const f = (n) => { const k = (n + h * 6) % 6; return v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1))) * 255; }; return [f(5), f(3), f(1)]; }
+function tinted(frame, tint) {   // colour control: keep the brightness of every point, use the chosen colour
+  if (!tint) return frame;
+  const c = fromHex(tint);
+  let s = "";
+  for (let i = 0; i < B * H; i++) { const p = fromHex(frame.substr(i * 6, 6)), a = Math.max(...p) / 255; s += toHex(c.map((v) => v * a)); }
+  return s;
+}
+const shownFrames = () => F.frames.map((f) => tinted(f, F.tint));
+
+function sparkleWith(colours, base, seed) {   // every star its own envelope + phase → the ball never blinks as a whole
+  const r = rng(seed), env = [0, 0, 0, 0, 0, .12, .4, 1, .55, .22], out = Array.from({ length: 10 }, () => []);
+  const ph = shuffle(Array.from({ length: B * H }, (_, i) => i % 10), r);
+  for (let i = 0; i < B * H; i++) {
+    const glow = r() < .5 ? base : [0, 0, 0], star = r() < .55, c = colours(r);
+    for (let k = 0; k < 10; k++) { const a = star ? env[(k + ph[i]) % 10] : 0, s = c.map((v) => v * a); out[k].push(s[0] + s[1] + s[2] > glow[0] + glow[1] + glow[2] ? s : glow); }
+  }
+  return out.map((f) => f.map(toHex).join(""));
+}
+const TEMPLATES = {
+  "✨ Sparkle": () => ({ soft: false, speed: 7, frames: sparkleWith((r) => [255, 110 + Math.floor(r() * 90), Math.floor(r() * 30)], [40, 14, 0], 7) }),
+  "🔥 Fire": () => {
+    const r = rng(11);
+    return { soft: false, speed: 9, frames: Array.from({ length: 10 }, () => {
+      const top = Array.from({ length: B }, () => 3 + r() * 6);
+      return frameOf((x, y) => {
+        const hgt = (top[x] + top[(x + 1) % B] + top[(x + B - 1) % B]) / 3, d = (H - 1 - y) / hgt;   // 0 at the bottom, 1 at the flame tip
+        return d > 1 ? [0, 0, 0] : [255, 200 * (1 - d) * (1 - d) + 30, 20 * (1 - d)].map((v) => v * (1 - d * .5));
+      });
+    }) };
+  },
+  "💓 Heartbeat": () => ({ soft: false, speed: 9, frames: [.15, 1, .35, .85, .2, .12, .1, .1, .1, .12].map((a) => frameOf((x, y) => {
+    const dy = Math.abs(y - 4.5) / 5;
+    return [255 * a * (1 - dy * .5), 10 * a, 40 * a];
+  })) }),
+  "🌈 Rainbow": () => ({ soft: false, speed: 7, frames: Array.from({ length: 10 }, (_, i) => frameOf((x) => hsv(((x % 14) / 14 + i / 10) % 1, 1, 1))) }),
+  "🎄 Christmas": () => {
+    const cols = [[255, 20, 10], [20, 200, 40], [255, 170, 30]];
+    return { soft: false, speed: 6, frames: sparkleWith((r) => cols[Math.floor(r() * 3)], [0, 25, 4], 5) };
+  },
+  "🗼 Lighthouse": () => ({ soft: true, speed: 7, frames: Array.from({ length: 10 }, (_, i) => frameOf((x) => {
+    const d = Math.min(...[0, 14, -14].map((o) => Math.abs((x % 14) - (i * 14 / 10) + o)));
+    return d < .8 ? [255, 236, 200] : d < 2 ? [120, 90, 40] : [6, 4, 0];
+  })) }),
+  "❄️ Snowfall": () => {
+    const r = rng(3), start = Array.from({ length: B }, () => [Math.floor(r() * 10), Math.floor(r() * 10)]);
+    return { soft: true, speed: 6, frames: Array.from({ length: 10 }, (_, i) => frameOf((x, y) => start[x].some((s) => (s + i) % 10 === y) ? [235, 240, 255] : [0, 0, 18])) };
+  },
+  "🎨 Colour cycle": () => ({ soft: true, speed: 3, frames: [[255, 40, 20], [255, 170, 0], [30, 220, 60], [40, 90, 255]].map((c) => frameOf(() => c)) }),
+  "🚨 Police": () => ({ soft: false, speed: 10, frames: [1, 0, 1, 0, 2, 0, 2, 0].map((k) => frameOf((x) => {
+    const blau = (x < 14) === (k === 1);
+    return k === 0 ? [0, 0, 0] : blau ? [20, 40, 255] : [255, 10, 10];
+  })) })
+};
+const TILES = Object.fromEntries(Object.entries(TEMPLATES).map(([n, fn]) => [n, fn()]));
+
+function choose(name) {
+  $("bildbox").hidden = true;
+  const t = TILES[name];
+  F.frames = t.frames.slice(); F.soft = t.soft; F.speed = t.speed; F.nr = 0; F.wahl = name; F.tint = ""; F.undo = [];
+  $("link-hinweis").hidden = true; previewStart = performance.now(); render();
+}
+function filmData() {
+  return { format: "kugelwerk-film", version: 1, frames: shownFrames(), ms: speedMs(F.speed), soft: F.soft, brightness: F.bright, speed: F.speed };
+}
+function save() { try { localStorage.setItem("kugelwerk_film", JSON.stringify({ ...filmData(), frames: F.frames, tint: F.tint, wahl: F.wahl })); } catch (e) { /* private mode */ } }
+function useFilm(d) {
+  const ok = (h) => typeof h === "string" && /^[0-9a-f]+$/i.test(h) && h.length === B * H * 6;
+  if (!d || d.format !== "kugelwerk-film" || !Array.isArray(d.frames) || !d.frames.length || d.frames.length > MAX || !d.frames.every(ok)) return false;
+  F.frames = d.frames.map((h) => h.toLowerCase()); F.nr = 0; F.soft = !!d.soft; F.undo = [];
+  F.speed = Number.isInteger(d.speed) ? Math.max(1, Math.min(10, d.speed)) : Math.max(1, Math.min(10, Math.round(1 + (1500 - (d.ms || 800)) / (1300 / 9))));
+  F.bright = Math.max(10, Math.min(100, +d.brightness || 80));
+  F.tint = typeof d.tint === "string" && /^[0-9a-f]{6}$/.test(d.tint) ? d.tint : "";
+  F.wahl = typeof d.wahl === "string" && TILES[d.wahl] ? d.wahl : "";
+  return true;
+}
+
+// ------------------------------------------------------------------ share link: the whole effect lives in the link
+const b64u = (b) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+async function squeeze(b, how) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(how)).arrayBuffer()); }
+async function shareLink() {
+  const fr = shownFrames(), b = new Uint8Array(5 + fr.length * B * H * 3);
+  b.set([1, F.speed, F.bright, F.soft ? 1 : 0, fr.length]);
+  fr.forEach((f, i) => { for (let k = 0; k < B * H * 3; k++) b[5 + i * B * H * 3 + k] = parseInt(f.substr(k * 2, 2), 16); });
+  return location.href.split("#")[0] + "#film=" + b64u(await squeeze(b, new CompressionStream("deflate-raw")));
+}
+async function fromLink(hash = location.hash) {
+  const m = hash.match(/^#film=([A-Za-z0-9_-]{8,30000})$/);
+  if (!m) return false;
+  try {
+    const b = await squeeze(unb64u(m[1]), new DecompressionStream("deflate-raw")), n = b[4];
+    if (b[0] !== 1 || n < 1 || n > MAX || b.length !== 5 + n * B * H * 3) return false;
+    const frames = Array.from({ length: n }, (_, i) => toHexBytes(b.slice(5 + i * B * H * 3, 5 + (i + 1) * B * H * 3)));
+    return useFilm({ format: "kugelwerk-film", frames, speed: b[1], brightness: b[2], soft: b[3] === 1 });
+  } catch (e) { return false; }
+}
+function toHexBytes(b) { return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); }
+
+// ------------------------------------------------------------------ own picture → 14 x 10 on each ball
+async function fromPicture(file) {
+  const img = await createImageBitmap(file), c = document.createElement("canvas");
+  c.width = 14; c.height = H;
+  const g = c.getContext("2d"), s = Math.max(14 / img.width, H / img.height);   // fill the ball, cut the edges
+  g.fillStyle = "#000"; g.fillRect(0, 0, 14, H);
+  g.drawImage(img, (14 - img.width * s) / 2, (H - img.height * s) / 2, img.width * s, img.height * s);
+  const d = g.getImageData(0, 0, 14, H).data;
+  const frame = frameOf((x, y) => { const i = (y * 14 + (x % 14)) * 4; return [d[i], d[i + 1], d[i + 2]]; });
+  F.frames = [frame]; F.nr = 0; F.wahl = "📷 Your picture"; F.tint = ""; F.soft = false; F.undo = [];
+  $("link-hinweis").hidden = true; render();
+}
+
+// ------------------------------------------------------------------ drawing
+function drawGrid(c, frame, gap) {
+  const g = c.getContext("2d"), cw = (c.width - gap) / B, ch = c.height / H;
+  g.fillStyle = "#05070d"; g.fillRect(0, 0, c.width, c.height);
+  for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+    const [r, gg, b] = pixel(frame, x, y), px = x * cw + (x >= 14 ? gap : 0);
+    g.fillStyle = `rgb(${r},${gg},${b})`; g.fillRect(px + 1, y * ch + 1, cw - 2, ch - 2);
+    if (r + gg + b === 0) { g.strokeStyle = "#1b2130"; g.strokeRect(px + 1.5, y * ch + 1.5, cw - 3, ch - 3); }
+  }
+}
+// Ball preview: every point is a round LED; 14 columns once around each ball, 10 rows from top to bottom.
+// The back is hidden, the edge darker; "rot" turns the balls, "mix" fades into the next picture (smooth fades).
+const FRONT = 3;                                      // column that faces the viewer at rot = 0 (tune after the measuring film)
+function drawBalls(c, frame, bright, rot = 0, next = null, mix = 0, hits = null) {
+  const g = c.getContext("2d"), W = c.width, Hc = c.height, R = Hc * .4, f = bright / 100;
+  g.fillStyle = "#05070d"; g.fillRect(0, 0, W, Hc);
+  [0, 1].forEach((k) => {
+    const cx = W * (k ? .74 : .26), cy = Hc / 2;
+    const koerper = g.createRadialGradient(cx - R * .25, cy - R * .3, R * .05, cx, cy, R);
+    koerper.addColorStop(0, "#1a1f2d"); koerper.addColorStop(.7, "#0b0e16"); koerper.addColorStop(1, "#05070d");
+    g.fillStyle = koerper; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    const dots = [];
+    for (let y = 0; y < H; y++) {
+      const b = ((y + .5) / H - .5) * Math.PI * .8;
+      for (let x = 0; x < 14; x++) {
+        const a = (x - FRONT) / 14 * Math.PI * 2 + rot, front = Math.cos(a);
+        if (front < .08) continue;
+        let p = pixel(frame, k * 14 + x, y);
+        if (next && mix > 0) { const q = pixel(next, k * 14 + x, y); p = p.map((v, i) => v * (1 - mix) + q[i] * mix); }
+        const light = f * (.5 + .5 * front), rgb = p.map((v) => Math.round(Math.min(255, v * light)));
+        const step = Math.min(2 * Math.PI * R * Math.cos(b) / 14, R * Math.PI * .8 / H);
+        const d = Math.max(2, step * .62 * (.55 + .45 * front));
+        dots.push({ x: cx + R * Math.cos(b) * Math.sin(a), y: cy + R * Math.sin(b), d, rgb, lum: (rgb[0] + rgb[1] + rgb[2]) / 765, k, col: x, row: y });
+      }
+    }
+    for (const t of dots) if (t.lum > .06) {          // glow first, so the dots stay crisp on top
+      const glow = g.createRadialGradient(t.x, t.y, 0, t.x, t.y, t.d * 1.7);
+      glow.addColorStop(0, `rgba(${t.rgb.join(",")},${Math.min(.55, .2 + t.lum)})`); glow.addColorStop(1, `rgba(${t.rgb.join(",")},0)`);
+      g.fillStyle = glow; g.beginPath(); g.arc(t.x, t.y, t.d * 1.7, 0, Math.PI * 2); g.fill();
+    }
+    for (const t of dots) {
+      g.beginPath(); g.arc(t.x, t.y, t.d / 2, 0, Math.PI * 2);
+      if (t.lum > .02) { g.fillStyle = `rgb(${t.rgb.join(",")})`; g.fill(); }
+      else { g.strokeStyle = "#181d2a"; g.lineWidth = 1; g.stroke(); }
+      if (hits) hits.push(t);
+    }
+    const glanz = g.createRadialGradient(cx - R * .4, cy - R * .45, 0, cx - R * .4, cy - R * .45, R * .7);
+    glanz.addColorStop(0, "rgba(255,255,255,.13)"); glanz.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = glanz; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+  });
+}
+let previewStart = performance.now(), tileCanvases = [];
+let lastTiles = 0;
+function previewLoop(t) {
+  const fr = shownFrames(), n = fr.length, pos = (t - previewStart) / speedMs(F.speed), i = Math.floor(pos) % n;
+  const ruhig = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  drawBalls($("vorschau"), fr[i] || empty(), F.bright, ruhig ? 0 : Math.sin(t / 6000) * .9, F.soft ? fr[(i + 1) % n] : null, pos % 1);
+  if (t - lastTiles > 80) {                         // the small tiles need fewer frames
+    lastTiles = t;
+    for (const [c, name] of tileCanvases) {
+      const tf = TILES[name], tp = t / speedMs(tf.speed), ti = Math.floor(tp) % tf.frames.length;
+      drawBalls(c, tf.frames[ti], 90, 0, tf.soft ? tf.frames[(ti + 1) % tf.frames.length] : null, tp % 1);
+    }
+  }
+  requestAnimationFrame(previewLoop);
+}
+
+// ------------------------------------------------------------------ page
+function buildTiles() {
+  const box = $("kacheln"), list = [];
+  for (const name of Object.keys(TILES)) {
+    const b = document.createElement("button"), c = document.createElement("canvas");
+    b.className = "kachel"; b.dataset.wahl = name; c.width = 200; c.height = 100;
+    b.append(c, document.createTextNode(name)); b.addEventListener("click", () => choose(name));
+    tileCanvases.push([c, name]); list.push(b);
+  }
+  const bild = document.createElement("button");
+  bild.className = "kachel"; bild.dataset.wahl = "📷 Your picture";
+  bild.innerHTML = '<span class="gross">📷</span>Your picture';
+  bild.addEventListener("click", () => $("bild-datei").click());
+  const mal = document.createElement("button");
+  mal.className = "kachel"; mal.innerHTML = '<span class="gross">✏️</span>Paint yourself';
+  mal.addEventListener("click", () => { const d = $("maler"); d.open = true; d.scrollIntoView({ behavior: "smooth" }); });
+  box.replaceChildren(...list, bild, mal);
+}
+function render() {
+  document.querySelectorAll(".kachel").forEach((b) => b.classList.toggle("an", !!b.dataset.wahl && b.dataset.wahl === F.wahl));
+  $("farben").replaceChildren(...[""].concat(TINTS).map((t) => {
+    const b = document.createElement("button");
+    b.className = "farbe" + (t ? "" : " original") + (t === F.tint ? " an" : "");
+    if (t) { b.style.background = "#" + t; b.setAttribute("aria-label", "Colour #" + t); } else b.textContent = "Original";
+    b.addEventListener("click", () => { F.tint = t; render(); });
+    return b;
+  }), (() => {
+    const i = document.createElement("input"); i.type = "color"; i.value = "#" + (F.tint || "ff8a14"); i.setAttribute("aria-label", "Any colour");
+    i.addEventListener("input", () => { F.tint = i.value.slice(1); render(); });
+    return i;
+  })());
+  $("tempo").value = F.speed; $("hell").value = F.bright; $("weich").checked = F.soft;
+  // painter
+  malZeichnen();
+  $("malfarben").replaceChildren(...PALETTE.map((p) => {
+    const b = document.createElement("button");
+    b.className = "malfarbe" + (p === F.colour && F.tool === "malen" ? " an" : "");
+    b.style.background = "#" + p; b.setAttribute("aria-label", "Paint colour #" + p);
+    b.addEventListener("click", () => { F.colour = p; F.tool = "malen"; $("eigene").value = "#" + p; render(); });
+    return b;
+  }));
+  document.querySelectorAll("[data-werkzeug]").forEach((b) => b.classList.toggle("an", b.dataset.werkzeug === F.tool));
+  $("bilder").replaceChildren(...F.frames.map((_, i) => {
+    const b = document.createElement("button"); b.textContent = i + 1;
+    b.className = i === F.nr ? "an" : ""; b.setAttribute("aria-label", "Picture " + (i + 1));
+    b.addEventListener("click", () => { F.nr = i; render(); });
+    return b;
+  }));
+  $("bild-neu").disabled = $("bild-kopie").disabled = F.frames.length >= MAX;
+  $("bild-weg").disabled = F.frames.length <= 1;
+  $("gleich").checked = F.same;
+  save();
+}
+function cellAt(e) {
+  const c = $("flaeche"), r = c.getBoundingClientRect(), sx = c.width / r.width;
+  const px = (e.clientX - r.left) * sx, py = (e.clientY - r.top) * sx, cw = (c.width - 24) / B;
+  const x = px < 14 * cw ? Math.floor(px / cw) : px >= 14 * cw + 24 ? 14 + Math.floor((px - 14 * cw - 24) / cw) : -1;
+  const y = Math.floor(py / (c.height / H));
+  return x >= 0 && x < B && y >= 0 && y < H ? [x, y] : null;
+}
+function paintAt([x, y]) {
+  let f = F.frames[F.nr];
+  const hex = F.tool === "radieren" ? "000000" : F.colour;
+  const targets = F.same ? [x % 14, x % 14 + 14] : [x];
+  if (F.tool === "fuellen") {
+    for (const tx of targets) {
+      const was = f.substr((y * B + tx) * 6, 6); if (was === hex) continue;
+      const lo = tx < 14 ? 0 : 14, stack = [[tx, y]];
+      while (stack.length) {
+        const [a, b] = stack.pop();
+        if (a < lo || a >= lo + 14 || b < 0 || b >= H || f.substr((b * B + a) * 6, 6) !== was) continue;
+        f = setPixel(f, a, b, hex);
+        stack.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]);
+      }
+    }
+  } else for (const tx of targets) f = setPixel(f, tx, y, hex);
+  if (f === F.frames[F.nr]) return;
+  F.frames[F.nr] = f; F.wahl = ""; malZeichnen();
+}
+// Painting on the balls: tap or drag over the dots; ‹ › turns the balls to reach the back.
+const MAL = { kugel: true, rot: 0, hits: [] };
+function malZeichnen() {
+  $("kugelmal").hidden = !MAL.kugel; $("drehen").hidden = !MAL.kugel; $("flaeche").hidden = MAL.kugel;
+  $("ansicht-kugel").classList.toggle("an", MAL.kugel); $("ansicht-flach").classList.toggle("an", !MAL.kugel);
+  if (MAL.kugel) { MAL.hits = []; drawBalls($("kugelmal"), F.frames[F.nr], 100, MAL.rot, null, 0, MAL.hits); }
+  else drawGrid($("flaeche"), F.frames[F.nr], 24);
+}
+function dotAt(e) {
+  const c = $("kugelmal"), r = c.getBoundingClientRect(), sx = c.width / r.width;
+  const px = (e.clientX - r.left) * sx, py = (e.clientY - r.top) * sx;
+  let best = null, bd = Infinity;
+  for (const t of MAL.hits) { const d = Math.hypot(t.x - px, t.y - py); if (d < bd) { bd = d; best = t; } }
+  return best && bd < Math.max(best.d, 14) ? [best.k * 14 + best.col, best.row] : null;
+}
+let dragging = false;
+for (const [id, finde] of [["flaeche", cellAt], ["kugelmal", dotAt]]) {
+  $(id).addEventListener("pointerdown", (e) => {
+    const p = finde(e); if (!p) return;
+    $(id).setPointerCapture(e.pointerId);
+    F.undo.push(F.frames.slice()); F.undo = F.undo.slice(-30);
+    dragging = F.tool !== "fuellen"; paintAt(p);
+  });
+  $(id).addEventListener("pointermove", (e) => { if (dragging) { const p = finde(e); if (p) paintAt(p); } });
+  $(id).addEventListener("pointerup", () => { dragging = false; render(); });
+}
+$("ansicht-kugel").addEventListener("click", () => { MAL.kugel = true; malZeichnen(); });
+$("ansicht-flach").addEventListener("click", () => { MAL.kugel = false; malZeichnen(); });
+$("dreh-l").addEventListener("click", () => { MAL.rot -= Math.PI * 2 / 14; malZeichnen(); });
+$("dreh-r").addEventListener("click", () => { MAL.rot += Math.PI * 2 / 14; malZeichnen(); });
+$("eigene").addEventListener("input", (e) => { F.colour = e.target.value.slice(1); F.tool = "malen"; render(); });
+document.querySelectorAll("[data-werkzeug]").forEach((b) => b.addEventListener("click", () => { F.tool = b.dataset.werkzeug; render(); }));
+$("gleich").addEventListener("change", (e) => { F.same = e.target.checked; render(); });
+$("rueck").addEventListener("click", () => { const u = F.undo.pop(); if (u) { F.frames = u; F.nr = Math.min(F.nr, u.length - 1); render(); } });
+$("leeren").addEventListener("click", () => { F.undo.push(F.frames.slice()); F.frames[F.nr] = empty(); F.wahl = ""; render(); });
+$("bild-neu").addEventListener("click", () => { F.undo.push(F.frames.slice()); F.frames.splice(F.nr + 1, 0, empty()); F.nr++; F.wahl = ""; render(); });
+$("bild-kopie").addEventListener("click", () => { F.undo.push(F.frames.slice()); F.frames.splice(F.nr + 1, 0, F.frames[F.nr]); F.nr++; F.wahl = ""; render(); });
+$("bild-weg").addEventListener("click", () => { F.undo.push(F.frames.slice()); F.frames.splice(F.nr, 1); F.nr = Math.max(0, F.nr - 1); F.wahl = ""; render(); });
+$("tempo").addEventListener("input", (e) => { F.speed = +e.target.value; render(); });
+$("hell").addEventListener("input", (e) => { F.bright = +e.target.value; render(); });
+$("weich").addEventListener("change", (e) => { F.soft = e.target.checked; render(); });
+$("bild-datei").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try { await bildLaden(file); status("📷 Picture loaded – adjust it, then tap the big button to put it on your lamp."); }
+  catch (err) { status("That picture could not be opened.", "fehler"); }
+});
+
+// ------------------------------------------------------------------ picture editor
+// A photo (or each picture of an animated GIF) → crop → 14 × 10 per ball (or 28 × 10 across both)
+// → contrast/colour → optional background off → optional fewer colours. Everything stays in this browser.
+const BE = { bilder: [], ms: 0, zoom: 1, cx: .5, cy: .5, breit: false, rund: false, kontrast: 20, saett: 140, farben: 8, hgAus: false, warte: 0 };
+async function bildLaden(file) {
+  BE.bilder = []; BE.ms = 0;
+  if (file.type === "image/gif" && "ImageDecoder" in window) {
+    const dec = new ImageDecoder({ data: await file.arrayBuffer(), type: "image/gif" });
+    await dec.tracks.ready;
+    const n = dec.tracks.selectedTrack.frameCount, nimm = Math.min(MAX, n), dauern = [];
+    for (let i = 0; i < nimm; i++) {
+      const idx = Math.floor(i * n / nimm), { image } = await dec.decode({ frameIndex: idx });
+      const c = document.createElement("canvas"); c.width = image.displayWidth; c.height = image.displayHeight;
+      c.getContext("2d").drawImage(image, 0, 0); dauern.push((image.duration || 100000) / 1000); image.close();
+      BE.bilder.push(c);
+    }
+    dec.close();
+    BE.ms = n > 1 ? dauern.reduce((a, b) => a + b, 0) / dauern.length * (n / nimm) : 0;
+    $("gifinfo").textContent = n > 1 ? `🎞 Animated GIF: ${n} pictures – the ball can show ${nimm}, spread evenly over the animation.` : "";
+  } else {
+    const img = await createImageBitmap(file), c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height; c.getContext("2d").drawImage(img, 0, 0);
+    BE.bilder.push(c); $("gifinfo").textContent = "";
+  }
+  BE.zoom = 1; BE.cx = .5; BE.cy = .5; $("zoom").value = 1;
+  $("bildbox").hidden = false; bildRechnen();
+  $("bildbox").scrollIntoView({ behavior: "smooth" });
+}
+const kugelBreite = () => BE.rund ? 14 : 7;    // columns per ball the picture uses (7 = the half facing you)
+const bildBreite = () => kugelBreite() * (BE.breit ? 2 : 1);
+function bildAusschnitt(c) {   // crop rectangle in picture pixels
+  const a = bildBreite() / H, w0 = Math.min(c.width, c.height * a) / BE.zoom, h0 = w0 / a;
+  const x = Math.max(0, Math.min(c.width - w0, BE.cx * c.width - w0 / 2)), y = Math.max(0, Math.min(c.height - h0, BE.cy * c.height - h0 / 2));
+  return { x, y, w: w0, h: h0 };
+}
+function bildPunkte(c) {   // one picture → [r,g,b] list, w × 10, averaged over the area (no sharp jaggies)
+  const w = bildBreite(), k = bildAusschnitt(c), z = document.createElement("canvas");
+  let sw = k.w, sh = k.h, quelleC = c, sx = k.x, sy = k.y;
+  while (sw / 2 > w * 2) {                  // halve step by step: smooth like a camera, not like a sieve
+    const t = document.createElement("canvas"); t.width = Math.round(sw / 2); t.height = Math.round(sh / 2);
+    const g = t.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(quelleC, sx, sy, sw, sh, 0, 0, t.width, t.height);
+    quelleC = t; sx = 0; sy = 0; sw = t.width; sh = t.height;
+  }
+  z.width = w; z.height = H;
+  const g = z.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(quelleC, sx, sy, sw, sh, 0, 0, w, H);
+  const d = g.getImageData(0, 0, w, H).data, out = [];
+  const kf = 1 + BE.kontrast / 100, sf = BE.saett / 100;
+  for (let i = 0; i < w * H; i++) {
+    let p = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+    const a = d[i * 4 + 3] / 255;
+    p = p.map((v) => v * a);                                 // transparent = dark
+    p = p.map((v) => (v - 128) * kf + 128);
+    const l = .3 * p[0] + .59 * p[1] + .11 * p[2];
+    out.push(p.map((v) => Math.max(0, Math.min(255, l + (v - l) * sf))));
+  }
+  return out;
+}
+const abstand = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+function hintergrund(alle, w) {   // the colour most of the border has
+  const rand = [];
+  for (const p of alle) for (let i = 0; i < p.length; i++) { const x = i % w, y = Math.floor(i / w); if (x === 0 || y === 0 || x === w - 1 || y === H - 1) rand.push(p[i]); }
+  let best = null, n = 0;
+  for (const a of rand) { const m = rand.filter((b) => abstand(a, b) < 45).length; if (m > n) { n = m; best = a; } }
+  return n > rand.length * .35 ? best : null;
+}
+function wenigerFarben(alle, k) {   // k-means over all pictures together, dark points stay dark
+  const hell = alle.flat().filter((p) => Math.max(...p) > 25);
+  if (!k || hell.length <= k) return alle;
+  const sortiert = hell.slice().sort((a, b) => (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]));
+  let mitten = Array.from({ length: k }, (_, i) => sortiert[Math.floor((i + .5) * sortiert.length / k)].slice());
+  for (let runde = 0; runde < 10; runde++) {
+    const summe = mitten.map(() => [0, 0, 0, 0]);
+    for (const p of hell) { let bi = 0, bd = Infinity; mitten.forEach((m, i) => { const d = abstand(p, m); if (d < bd) { bd = d; bi = i; } }); const s = summe[bi]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++; }
+    mitten = mitten.map((m, i) => summe[i][3] ? summe[i].slice(0, 3).map((v) => v / summe[i][3]) : m);
+  }
+  return alle.map((p) => p.map((q) => {
+    if (Math.max(...q) <= 25) return [0, 0, 0];
+    let bm = mitten[0], bd = Infinity; for (const m of mitten) { const d = abstand(q, m); if (d < bd) { bd = d; bm = m; } }
+    return bm;
+  }));
+}
+function bildRechnen() {
+  if (!BE.bilder.length) return;
+  const w = bildBreite(), kb = kugelBreite();
+  let alle = BE.bilder.map(bildPunkte);
+  if (BE.hgAus) { const hg = hintergrund(alle, w); if (hg) alle = alle.map((p) => p.map((q) => abstand(q, hg) < 60 ? [0, 0, 0] : q)); }
+  alle = wenigerFarben(alle, BE.farben);
+  F.frames = alle.map((p) => frameOf((x, y) => {   // ball column → picture column; beyond the used part stays dark
+    const k = Math.floor(x / 14), sx = x % 14;
+    if (sx >= kb) return [0, 0, 0];
+    return p[y * w + (BE.breit ? k * kb : 0) + sx];
+  }));
+  if (F.frames.length === 1) F.frames.push(F.frames[0]);   // a still picture: the lamp needs at least 2
+  if (BE.ms) F.speed = Math.max(1, Math.min(10, Math.round(1 + (1500 - Math.max(200, Math.min(1500, BE.ms))) / (1300 / 9))));
+  F.nr = 0; F.wahl = "📷 Your picture"; F.tint = ""; F.soft = false; F.undo = [];
+  $("link-hinweis").hidden = true; render(); quelleZeichnen();
+}
+function bildBald() { cancelAnimationFrame(BE.warte); BE.warte = requestAnimationFrame(bildRechnen); }
+function quelleZeichnen() {
+  const c = $("quelle"), g = c.getContext("2d"), b = BE.bilder[0]; if (!b) return;
+  const s = Math.min(c.width / b.width, c.height / b.height), ox = (c.width - b.width * s) / 2, oy = (c.height - b.height * s) / 2;
+  BE.ansicht = { s, ox, oy };
+  g.fillStyle = "#05070d"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(b, ox, oy, b.width * s, b.height * s);
+  const k = bildAusschnitt(b), kx = ox + k.x * s, ky = oy + k.y * s, kw = k.w * s, kh = k.h * s;
+  g.fillStyle = "rgba(5,7,13,.62)";
+  g.fillRect(0, 0, c.width, ky); g.fillRect(0, ky + kh, c.width, c.height - ky - kh);
+  g.fillRect(0, ky, kx, kh); g.fillRect(kx + kw, ky, c.width - kx - kw, kh);
+  g.strokeStyle = "#ffb02e"; g.lineWidth = 3; g.strokeRect(kx, ky, kw, kh);
+  if (!BE.breit) return;
+  g.setLineDash([6, 6]); g.beginPath(); g.moveTo(kx + kw / 2, ky); g.lineTo(kx + kw / 2, ky + kh); g.stroke(); g.setLineDash([]);
+}
+const zeiger = new Map();
+$("quelle").addEventListener("pointerdown", (e) => { $("quelle").setPointerCapture(e.pointerId); zeiger.set(e.pointerId, [e.clientX, e.clientY]); });
+$("quelle").addEventListener("pointermove", (e) => {
+  if (!zeiger.has(e.pointerId) || !BE.bilder.length) return;
+  const alt = zeiger.get(e.pointerId), punkte = [...zeiger.values()];
+  if (zeiger.size >= 2) {                 // pinch: zoom by the change of finger distance
+    const anderer = punkte.find((p) => p !== alt), vor = Math.hypot(alt[0] - anderer[0], alt[1] - anderer[1]);
+    const nach = Math.hypot(e.clientX - anderer[0], e.clientY - anderer[1]);
+    if (vor > 10) BE.zoom = Math.max(1, Math.min(6, BE.zoom * nach / vor));
+    $("zoom").value = BE.zoom;
+  } else {                                 // drag: move the picture under the frame
+    const c = $("quelle"), r = c.getBoundingClientRect(), b = BE.bilder[0], s = BE.ansicht.s * r.width / c.width;
+    BE.cx -= (e.clientX - alt[0]) / s / b.width; BE.cy -= (e.clientY - alt[1]) / s / b.height;
+    const k = bildAusschnitt(b);
+    BE.cx = (k.x + k.w / 2) / b.width; BE.cy = (k.y + k.h / 2) / b.height;   // stay inside the picture
+  }
+  zeiger.set(e.pointerId, [e.clientX, e.clientY]); quelleZeichnen(); bildBald();
+});
+for (const typ of ["pointerup", "pointercancel"]) $("quelle").addEventListener(typ, (e) => zeiger.delete(e.pointerId));
+$("quelle").addEventListener("wheel", (e) => { e.preventDefault(); BE.zoom = Math.max(1, Math.min(6, BE.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); $("zoom").value = BE.zoom; quelleZeichnen(); bildBald(); }, { passive: false });
+$("zoom").addEventListener("input", (e) => { BE.zoom = +e.target.value; quelleZeichnen(); bildBald(); });
+$("kontrast").addEventListener("input", (e) => { BE.kontrast = +e.target.value; bildBald(); });
+$("saett").addEventListener("input", (e) => { BE.saett = +e.target.value; bildBald(); });
+$("hgaus").addEventListener("change", (e) => { BE.hgAus = e.target.checked; bildBald(); });
+document.querySelectorAll("[data-breit]").forEach((b) => b.addEventListener("click", () => {
+  BE.breit = b.dataset.breit === "1"; document.querySelectorAll("[data-breit]").forEach((x) => x.classList.toggle("an", x === b));
+  quelleZeichnen(); bildBald();
+}));
+document.querySelectorAll("[data-rund]").forEach((b) => b.addEventListener("click", () => {
+  BE.rund = b.dataset.rund === "1"; document.querySelectorAll("[data-rund]").forEach((x) => x.classList.toggle("an", x === b));
+  quelleZeichnen(); bildBald();
+}));
+document.querySelectorAll("[data-farben]").forEach((b) => b.addEventListener("click", () => {
+  BE.farben = +b.dataset.farben; document.querySelectorAll("[data-farben]").forEach((x) => x.classList.toggle("an", x === b));
+  bildBald();
+}));
+$("bild-anders").addEventListener("click", () => $("bild-datei").click());
+$("bild-fertig").addEventListener("click", () => { $("bildbox").hidden = true; $("vorschau").scrollIntoView({ behavior: "smooth", block: "center" }); });
+$("speichern").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(filmData(), null, 1)], { type: "application/json" }));
+  a.download = "kugelwerk-effect.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$("laden").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  if (file.size > 200000) return status("That file is too big.", "fehler");
+  try { if (!useFilm(JSON.parse(await file.text()))) return status("That is not a Kugelwerk file.", "fehler"); }
+  catch (err) { return status("Could not read the file.", "fehler"); }
+  F.wahl = ""; previewStart = performance.now(); render(); status("File opened.");
+});
+$("teilen").addEventListener("click", async () => {
+  const url = await shareLink();
+  if (navigator.share) { try { await navigator.share({ title: "My Kugelwerk light effect", url }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(url); status("🔗 Link copied – send it to anyone with these lamps.", "ok"); }
+  catch (e) { prompt("Copy this link:", url); }
+});
+
+// ------------------------------------------------------------------ packets (see PROTOCOL.md / kugelwerk.py)
+const xor = (b) => b.reduce((x, v) => x ^ v, 0);
+const withXor = (b) => [...b, xor(b)];
+const line20 = (b) => { const d = [...b, ...new Array(19).fill(0)].slice(0, 19); return withXor(d); };
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (const v of b) c = CRC[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+function chunk(kind, data) { const body = [...kind].map((c) => c.charCodeAt(0)).concat(Array.from(data)); return [...be32(data.length), ...body, ...be32(crc32(body))]; }
+async function deflate(raw) { return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer()); }
+async function png(frame, f) {   // 28 x 10, 8 bit RGB, filter 0
+  const raw = new Uint8Array(H * (1 + B * 3));
+  for (let y = 0; y < H; y++) for (let x = 0; x < B; x++) {
+    const c = pixel(frame, x, y), i = y * (1 + B * 3) + 1 + x * 3;
+    for (let k = 0; k < 3; k++) raw[i + k] = Math.floor(c[k] * f);
+  }
+  return [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk("IHDR", [...be32(B), ...be32(H), 8, 2, 0, 0, 0]), ...chunk("IDAT", await deflate(raw)), ...chunk("IEND", [])];
+}
+function a4Packets(eff) {
+  const first = 12, next = 16;
+  if (eff.length <= first) return [withXor([0xa4, 0, 0, 1, 2, 0, 0x58, ...eff]), withXor([0xa4, 0xff, 0xff])];
+  const rest = eff.length - first, n = Math.floor(rest / next) + 1 + (rest % next ? 1 : 0);
+  const out = [withXor([0xa4, 0, 0, 1, n & 255, n >> 8, 0x58, ...eff.slice(0, first)])];
+  for (let i = 1; i < n; i++) out.push(withXor([...(i === n - 1 ? [0xa4, 0xff, 0xff] : [0xa4, i & 255, i >> 8]), ...eff.slice(first + (i - 1) * next, first + i * next)]));
+  return out;
+}
+async function filmPackets(film) {
+  const frames = film.frames.length === 1 ? [film.frames[0], film.frames[0]] : film.frames;
+  const ms = Math.max(100, Math.min(5000, film.ms)), f = Math.max(10, Math.min(100, film.brightness)) / 100;
+  const tail = [0, film.soft ? 0x32 : 0, 0x64, 0x01, 0xff, ms & 255, ms >> 8, 0, 0];
+  const eff = [0x5e, 0x02, 0x01, 0x01, 0x01, 0x0d, 0x01, frames.length];   // film head without the leading 0x50
+  for (const fr of frames) { const p = await png(fr, f), size = 3 + p.length + tail.length; eff.push(size & 255, size >> 8, 0, p.length & 255, p.length >> 8, ...p, ...tail); }
+  eff.push(0);
+  return [...a4Packets(eff), "wait", line20([0x33, 0x05, 0x0a, 0xfe])];
+}
+
+// ------------------------------------------------------------------ Bluetooth (Web Bluetooth)
+// Newer Govee lamps (protocol v2) only accept encrypted packets: AES-GCM handshake, then every packet encrypted.
+// The two keys are fixed in the Govee app and were published in lasswellt/govee-homeassistant (MIT), api/ble_crypto.py.
+const SERVICE = "00010203-0405-0607-0809-0a0b0c0d1910", WRITE = "00010203-0405-0607-0809-0a0b0c0d2b11";
+const NOTIFY = "00010203-0405-0607-0809-0a0b0c0d2b10", VERSION = "00010203-0405-0607-0809-0a0b0c0d2b12";
+const KEY_HANDSHAKE = "fc03783c7c42cb83e202a1643648aff6", KEY_DEVICE = "ae028b630bae6ecc4bff1b249e22f955";
+const BLE = { dev: null, ch: null, timer: 0, session: null, wait: null, chain: Promise.resolve(), acks: [] };
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const hexBytes = (s) => new Uint8Array(s.match(/../g).map((x) => parseInt(x, 16)));
+const bytesHex = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
+const join = (...p) => { const o = new Uint8Array(p.reduce((s, x) => s + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
+async function gcmKey(raw) { return crypto.subtle.importKey("raw", typeof raw === "string" ? hexBytes(raw) : raw, "AES-GCM", false, ["encrypt", "decrypt"]); }
+async function gcm(op, key, iv, data, aad) { return new Uint8Array(await crypto.subtle[op]({ name: "AES-GCM", iv, additionalData: aad, tagLength: 128 }, key, data)); }
+async function aesBlock(hex, block) {   // one AES block without chaining = CBC with a zero IV, first block
+  const k = await crypto.subtle.importKey("raw", hexBytes(hex), "AES-CBC", false, ["encrypt"]);
+  return new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv: new Uint8Array(16) }, k, block)).slice(0, 16);
+}
+async function wrap(raw) {
+  const s = BLE.session; if (!s) return raw;
+  s.counter += 1;
+  const c = new Uint8Array([s.counter >>> 24, (s.counter >>> 16) & 255, (s.counter >>> 8) & 255, s.counter & 255]);
+  return join(c, await gcm("encrypt", s.key, join(s.tx, c), raw, c));
+}
+function write(bytes) {
+  BLE.chain = BLE.chain.then(async () => {
+    if (!BLE.ch) throw new Error("not connected");
+    const x = await wrap(new Uint8Array(bytes));
+    if (BLE.ch.properties.writeWithoutResponse) await BLE.ch.writeValueWithoutResponse(x); else await BLE.ch.writeValue(x);
+    await pause(60);
+  });
+  return BLE.chain;
+}
+async function onNotify(ev) {
+  const b = new Uint8Array(ev.target.value.buffer.slice(0));
+  if (BLE.wait && b[0] === 0xe7 && b[1] === 0x11 && b[2] === 0x00) { const w = BLE.wait; BLE.wait = null; w(b); return; }
+  let plain = b;
+  if (BLE.session && b.length > 20) {
+    try { plain = await gcm("decrypt", BLE.session.key, join(BLE.session.rx, b.slice(0, 4)), b.slice(4), b.slice(0, 4)); }
+    catch (e) { return; }
+  }
+  const h = bytesHex(plain);
+  if (h.startsWith("a458") || h.startsWith("3305")) BLE.acks.push(h.slice(0, 6));
+}
+async function handshake() {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), tx = crypto.getRandomValues(new Uint8Array(8));
+  const head = join(new Uint8Array([0xe7, 0x11, 0x01]), iv, new Uint8Array([16]));
+  const k = await gcmKey(KEY_HANDSHAKE);
+  const reply = new Promise((ok, no) => { BLE.wait = ok; setTimeout(() => { if (BLE.wait === ok) { BLE.wait = null; no(new Error("no answer")); } }, 5000); });
+  await BLE.ch.writeValueWithoutResponse(join(head, await gcm("encrypt", k, iv, tx, head)));
+  const r = await reply, plain = await gcm("decrypt", k, r.slice(3, 15), r.slice(15), r.slice(0, 15));
+  const block = new Uint8Array(16); block.set(plain.slice(8, 24));
+  BLE.session = { tx, rx: plain.slice(0, 8), counter: 0, key: await gcmKey(await aesBlock(KEY_DEVICE, block)) };
+  return new TextDecoder().decode(plain.slice(8, 13));
+}
+function log(t) { const l = $("log"); l.textContent = (new Date().toTimeString().slice(0, 8) + "  " + t + "\n" + l.textContent).slice(0, 3000); }
+function status(t, kind) { const s = $("stand"); s.textContent = t; s.className = kind || ""; log(t); }
+function disconnected() {
+  clearInterval(BLE.timer); Object.assign(BLE, { ch: null, session: null, wait: null, chain: Promise.resolve() });
+  $("trennen").hidden = true;
+}
+async function connect() {
+  if (!navigator.bluetooth) throw new Error("nobt");
+  BLE.dev = await navigator.bluetooth.requestDevice({ filters: ["ihoment", "Govee", "GBK", "GVH"].map((namePrefix) => ({ namePrefix })), optionalServices: [SERVICE] });
+  BLE.dev.removeEventListener("gattserverdisconnected", disconnected);
+  BLE.dev.addEventListener("gattserverdisconnected", disconnected);
+  status("Connecting to " + (BLE.dev.name || "the lamp") + " …");
+  const svc = await (await BLE.dev.gatt.connect()).getPrimaryService(SERVICE);
+  BLE.ch = await svc.getCharacteristic(WRITE);
+  try { const n = await svc.getCharacteristic(NOTIFY); n.addEventListener("characteristicvaluechanged", onNotify); await n.startNotifications(); }
+  catch (e) { log("Cannot read answers from the lamp (works anyway)."); }
+  let version = null;
+  try { version = new Uint8Array((await (await svc.getCharacteristic(VERSION)).readValue()).buffer)[1]; } catch (e) { /* old protocol */ }
+  if (version === 2) log("Lamp says: " + await handshake());
+  BLE.timer = setInterval(() => { if (BLE.ch) write(line20([0xaa, 0x01])).catch(() => {}); }, 2000);
+  $("trennen").hidden = false;
+}
+$("trennen").addEventListener("click", () => { if (BLE.dev && BLE.dev.gatt.connected) BLE.dev.gatt.disconnect(); status("Disconnected."); });
+$("los").addEventListener("click", async () => {
+  const knopf = $("los"), bar = $("fortschritt");
+  knopf.disabled = true;
+  try {
+    if (!BLE.ch) { status("Looking for your lamp … choose it in the list."); await connect(); }
+    BLE.acks = []; bar.hidden = false; bar.value = 0;
+    const pk = await filmPackets(filmData());
+    status("Sending the effect … keep the phone near the lamp.");
+    let i = 0;
+    for (const p of pk) {
+      if (p === "wait") { await BLE.chain; await pause(600); continue; }
+      write(p); if (++i % 5 === 0) { await BLE.chain; bar.value = i / pk.length; }
+    }
+    await BLE.chain; await pause(800); bar.value = 1;
+    const up = BLE.acks.find((a) => a.startsWith("a458")), show = BLE.acks.find((a) => a.startsWith("3305"));
+    if (up === "a45801") status("❌ The lamp did not accept it. Try once more.", "fehler");
+    else if (show === "330501") status("⚠️ Sent, but the lamp did not switch to it. Tap the button once more.", "fehler");
+    else status("✅ Done! Your lamp is now playing the effect.", "ok");
+  } catch (e) {
+    const name = e && e.name, msg = e && e.message || String(e);
+    if (msg === "nobt") status("This browser can't do Bluetooth. Please open the page in Chrome on Android or a computer.", "fehler");
+    else if (name === "NotFoundError") status("No lamp chosen. Tap the button again and pick your lamp from the list. (Tips below.)", "fehler");
+    else status("Something went wrong – see the tips below and try again.", "fehler");
+    log("Details: " + msg);
+    if (BLE.dev && BLE.dev.gatt.connected && !BLE.ch) BLE.dev.gatt.disconnect();
+  }
+  bar.hidden = true; knopf.disabled = false;
+});
+
+// ------------------------------------------------------------------ start
+(async () => {
+  buildTiles();
+  let d = null; try { d = JSON.parse(localStorage.getItem("kugelwerk_film")); } catch (e) { /* none */ }
+  if (await fromLink()) { F.wahl = ""; $("link-hinweis").hidden = false; }
+  else if (!useFilm(d)) choose("✨ Sparkle");
+  render(); requestAnimationFrame(previewLoop);
+})();
+</script>
+</body>
+</html>
