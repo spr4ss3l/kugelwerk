@@ -1,6 +1,6 @@
 # Kugelwerk
 
-**Paint your own animations for the Govee H6850 ball lights and load them over Bluetooth – no account, no cloud, no install.**
+**Paint your own animations for the Govee H6850 ball lights and load them over Bluetooth or Wi-Fi – no account, no cloud, no install.**
 
 Govee's app only lets you pick from its own scenes. Kugelwerk lets you paint every LED of both balls yourself
 (28 × 10 points, up to 10 frames, own speed, hard cut or soft fade) and uploads the film straight from the
@@ -27,6 +27,19 @@ Also on the page:
 
 iPhone browsers do not support Web Bluetooth. The page has to be served over https (GitHub Pages is fine).
 
+### 📶 New: over Wi-Fi, no phone next to the lamp
+
+The same film also goes over your home network (Govee LAN API). Turn on **LAN Control** for the lamp in the
+Govee app, then from any computer in the same network:
+
+```
+python kugelwerk.py sparkle --wifi 192.168.1.50          # the lamp's IP address
+python kugelwerk.py kugelwerk-film.json --wifi 192.168.1.50
+```
+
+About 3 seconds later the upload is done, after about 5 the ball plays the film. Handy for timers and home
+automation – the lamp can sit in the garden while the computer stays inside. Details in PROTOCOL.md, section 5.
+
 ⚠️ The film replaces the scene stored on the lamp. To get a Govee scene back, pick it again in the Govee app.
 Use at your own risk.
 
@@ -42,6 +55,7 @@ Use at your own risk.
 python kugelwerk.py --selftest
 python kugelwerk.py sparkle --speed 7 --brightness 80    # print the packets
 python kugelwerk.py kugelwerk-film.json                  # packets of a film saved by the page
+python kugelwerk.py sparkle --wifi 192.168.1.50          # upload over Wi-Fi
 ```
 
 ## Tested with
@@ -51,7 +65,7 @@ BLE protocol may work with a different image size – reports welcome.
 
 ## Not yet
 
-- Wi-Fi: over the LAN API the lamp only plays scenes it already stores. Ideas welcome.
+- Wi-Fi upload from the web page (browsers can't send UDP) – for now use `kugelwerk.py --wifi`.
 - More than 10 frames per film.
 
 ## Credits
@@ -68,7 +82,7 @@ lamps this works with.
 ### Kurz auf Deutsch
 
 Kugelwerk bringt eigene Lichteffekte auf die Govee-Kugellampen H6850 – per Bluetooth direkt aus dem Browser
-(Chrome, kein Konto, keine Cloud). Effekt antippen, Farbe wählen, großer Knopf – fertig. Dazu eigene Bilder,
+(Chrome, kein Konto, keine Cloud) oder übers WLAN mit `kugelwerk.py --wifi <IP>` (in der Govee-App „LAN-Steuerung“ einschalten). Effekt antippen, Farbe wählen, großer Knopf – fertig. Dazu eigene Bilder,
 selbst malen (bis zu 10 Bilder als Animation) und Teilen per Link. Der Film ersetzt die auf der Lampe gespeicherte Szene;
 in der Govee-App lässt sie sich wieder auswählen. Nutzung auf eigene Gefahr.
 

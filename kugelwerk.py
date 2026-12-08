@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Kugelwerk – reference implementation of the Govee H6850 "DIY film" upload over Bluetooth LE.
+"""Kugelwerk – reference implementation of the Govee H6850 "DIY film" upload (Bluetooth LE and Wi-Fi).
 
-Standard library only. This file builds the 20-byte packets the ball light accepts; it does not talk
-Bluetooth itself (the web page index.html does that). See PROTOCOL.md for the format.
+Standard library only. This file builds the 20-byte packets the ball light accepts. Bluetooth is done by the
+web page index.html; Wi-Fi (Govee LAN API) this file can send itself. See PROTOCOL.md for the format.
 
     python kugelwerk.py sparkle --speed 7 --brightness 80   # print the packets of the sparkle template
     python kugelwerk.py film.json                           # print the packets of a film saved by index.html
+    python kugelwerk.py sparkle --wifi 192.168.1.50         # upload over Wi-Fi ("LAN Control" on in the Govee app)
     python kugelwerk.py --selftest
 
 License: MIT (see LICENSE). Protocol details found together with ideas from govee2mqtt and
 smokkelaar/govee-individual-led-control (both MIT).
 """
+import base64
 import json
 import random
+import socket
 import sys
+import time
 import zlib
 
 WIDTH, HEIGHT, MAX_FRAMES = 28, 10, 10          # 28 x 10 image: columns 0-13 = ball 1, 14-27 = ball 2
@@ -21,6 +25,9 @@ FILM_HEAD = bytes([0x50, 0x5E, 0x02, 0x01, 0x01, 0x01, 0x0D, 0x01, 0])   # byte 
 SHOW_DIY = bytes([0x33, 0x05, 0x0A, 0xFE])      # "show the uploaded DIY scene"
 KEEPALIVE = bytes([0xAA, 0x01])
 UPLOAD_PAUSE_MS = 600                            # wait for the ack (a4 58 00) before SHOW_DIY
+LAN_PORT = 4003                                  # Govee LAN API, commands
+WIFI_CHUNK = 10                                  # packets per message; 20 lost parts of big films, 10 always worked
+WIFI_GAP_S = .15                                 # pause between messages
 
 
 def xor(data):
@@ -140,6 +147,35 @@ def decode(packets):
     return frames, ms, soft
 
 
+# ----------------------------------------------------------------------------------------- Wi-Fi
+def wifi_messages(packets, chunk=WIFI_CHUNK):
+    """film_packets() -> list of (LAN API message, pause after it in s). Same bytes as over Bluetooth, but every
+    packet padded to 20 bytes (the short last one too, with a fresh XOR) and sent as ptReal in chunks."""
+    data = [bytes.fromhex(p) for p in packets if not p.startswith("wait")]
+    upload, show = [line20(p[:-1]) for p in data[:-1]], data[-1]
+
+    def msg(pk):
+        cmd = [base64.b64encode(p).decode() for p in pk]
+        return json.dumps({"msg": {"cmd": "ptReal", "data": {"command": cmd}}}, separators=(",", ":")).encode()
+
+    out = [(msg(upload[i:i + chunk]), WIFI_GAP_S) for i in range(0, len(upload), chunk)]
+    out[-1] = (out[-1][0], UPLOAD_PAUSE_MS / 1000)
+    return out + [(msg([show]), 0)]
+
+
+def wifi_send(ip, packets):
+    """Switch the lamp on (an off lamp shows nothing), then upload and show. UDP, no answer is read."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.sendto(json.dumps({"msg": {"cmd": "turn", "data": {"value": 1}}}).encode(), (ip, LAN_PORT))
+        time.sleep(.3)
+        for m, pause in wifi_messages(packets):
+            s.sendto(m, (ip, LAN_PORT))
+            time.sleep(pause)
+    finally:
+        s.close()
+
+
 # ----------------------------------------------------------------------------------------- templates
 def sparkle(brightness=100, seed=7):
     """Warm star field: every lit point has its own envelope and phase over 10 frames, below a faint glow.
@@ -199,6 +235,13 @@ def selftest():
     light = [sum(sum(c) for r in f for c in r) for f in frames]
     check("sparkle: even light in every frame", max(light) < min(light) * 1.35)
     check("speed 1 = 1500 ms, speed 10 = 200 ms", speed_ms(1) == 1500 and speed_ms(10) == 200)
+    msgs = wifi_messages(pk)
+    sent = [[base64.b64decode(x) for x in json.loads(m)["msg"]["data"]["command"]] for m, _ in msgs]
+    flat = [p for part in sent for p in part]
+    check("wifi: at most 10 packets per message, all 20 bytes", all(len(x) <= WIFI_CHUNK for x in sent) and all(len(p) == 20 for p in flat))
+    check("wifi: every XOR byte right", all(xor(p[:-1]) == p[-1] for p in flat))
+    check("wifi: same film as over Bluetooth", decode([p.hex() for p in flat[:-1]] + [pk[-1]])[0] == frames)
+    check("wifi: pause before showing, show last", msgs[-2][1] == UPLOAD_PAUSE_MS / 1000 and flat[-1][:4] == SHOW_DIY)
     return ok
 
 
@@ -209,10 +252,12 @@ def main(argv):
     if argv[0] == "--selftest":
         return 0 if selftest() else 1
     opts = {"--speed": 7, "--brightness": 80}
-    rest = []
+    rest, wifi = [], None
     it = iter(argv)
     for a in it:
-        if a in opts:
+        if a == "--wifi":
+            wifi = next(it)
+        elif a in opts:
             opts[a] = int(next(it))
         else:
             rest.append(a)
@@ -221,6 +266,10 @@ def main(argv):
     else:
         frames, ms, soft, bright = load_film(rest[0])
         packets = film_packets(frames, ms, soft, bright)
+    if wifi:
+        wifi_send(wifi, packets)
+        print(f"sent to {wifi} - the ball shows the film after about 5 seconds")
+        return 0
     print("\n".join(packets))
     return 0
 

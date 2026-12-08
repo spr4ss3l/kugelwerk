@@ -1,4 +1,4 @@
-# How the DIY film upload works (Govee H6850, Bluetooth LE)
+# How the DIY film upload works (Govee H6850, Bluetooth LE and Wi-Fi)
 
 Everything here was worked out on a real **H6850** pair of ball lights (December 2026). Other models
 may use the same scheme with a different image size – untested.
@@ -76,10 +76,31 @@ on its own, also after the phone disconnects.
 **Note:** there is only one slot. The film replaces the scene stored on the lamp. Picking a scene in the
 Govee app uploads it again.
 
-## 5. What did *not* work
+## 5. Over Wi-Fi (Govee LAN API)
 
-- Uploading our own scene data through Wi-Fi (LAN API `ptReal`): the lamp only takes the scene *code* and
-  plays the scene it already has stored; the data is ignored.
+Works since December 2026: the **same A4/58 packets** go through the LAN API. Turn on "LAN Control" for the lamp
+in the Govee app; commands go as UDP JSON to port **4003** of the lamp:
+
+```
+{"msg":{"cmd":"ptReal","data":{"command":["<base64 of a 20-byte packet>", ...]}}}
+```
+
+What matters:
+
+- **Pad every packet to 20 bytes**, also the short last one (`a4 ff ff <rest> 00 … <xor>`, XOR over the 19 bytes).
+- **Small messages.** One message with 20 packets (≈ 630 bytes) arrives, 40 packets (≈ 1.3 KB) do not.
+  Big films with 20 per message lost parts: the lamp stopped its old film but never showed the new one.
+  **10 packets per message, 150 ms apart**, worked every time, also for the largest film (10 frames, ~250 packets).
+- After the last upload message wait ~600 ms, then send `33 05 0a fe` in its own message.
+- A lamp that is switched off shows nothing – send `{"msg":{"cmd":"turn","data":{"value":1}}}` first.
+- No answer comes back over Wi-Fi; after about 5 seconds the ball plays the film.
+
+`kugelwerk.py --wifi <ip>` does exactly this (`wifi_messages()`).
+
+## 6. What did *not* work
+
+- Uploading a whole *scene* through Wi-Fi with the `a3` scene upload: the lamp only takes the scene *code* and
+  plays the scene it already has stored; our data is ignored. (The A4/58 DIY upload above is the way.)
 - Sending our own data with the `a3` scene upload (the one govee2mqtt uses for stored scenes): acknowledged,
   but nothing visible changes.
 - Plain-text BLE packets on the H6850: the lamp disconnects at once.
