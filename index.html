@@ -28,7 +28,9 @@
   .kachel canvas { width: 100%; aspect-ratio: 2 / 1; height: auto; }
   .kachel.an { outline: 3px solid var(--akzent); background: #2a2416; }
   .kachel .gross { font-size: 2rem; line-height: 1; padding: 14px 0; }
-  #vorschau { width: 100%; max-width: 420px; margin: 0 auto 8px; aspect-ratio: 2 / 1; height: auto; }
+  #vorschau { width: 100%; max-width: 560px; margin: 0 auto 8px; aspect-ratio: 2 / 1; height: auto; }
+  #kugelmal { width: 100%; max-width: 720px; margin: 0 auto; aspect-ratio: 2 / 1; height: auto; cursor: pointer; touch-action: none; }
+  [hidden] { display: none !important; }
   .farben { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .farbe { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; border: 2px solid #0008; }
   .farbe.an { outline: 3px solid #fff; outline-offset: 2px; }
@@ -65,7 +67,7 @@
 
   <section>
     <h2>2. Make it yours</h2>
-    <canvas id="vorschau" width="480" height="240" aria-label="Preview of both balls"></canvas>
+    <canvas id="vorschau" width="720" height="360" aria-label="Animated preview of both balls, as they will look"></canvas>
     <p><strong>Colour</strong></p>
     <div class="farben" id="farben"></div>
     <label class="regler"><span>Speed</span><input type="range" id="tempo" min="1" max="10" aria-label="Speed"></label>
@@ -99,8 +101,18 @@
 
   <details class="karte" id="maler">
     <summary>✏️ Paint it yourself</summary>
-    <p class="leise">Left half = ball 1, right half = ball 2. Each picture is one step of the animation (up to 10).</p>
-    <canvas id="flaeche" width="840" height="320" aria-label="Paint area: left ball 1, right ball 2"></canvas>
+    <p class="leise">Tap the dots to paint them. Each picture is one step of the animation (up to 10).</p>
+    <div class="zeile" role="group" aria-label="Paint view">
+      <button id="ansicht-kugel" class="an">🔮 On the balls</button>
+      <button id="ansicht-flach">▦ Flat</button>
+      <span class="zeile" id="drehen" style="margin:0">
+        <button id="dreh-l" aria-label="Turn the balls left">‹</button>
+        <button id="dreh-r" aria-label="Turn the balls right">›</button>
+        <span class="leise">turn to paint the back</span>
+      </span>
+    </div>
+    <canvas id="kugelmal" width="720" height="360" aria-label="Both balls: tap a dot to paint it"></canvas>
+    <canvas id="flaeche" width="840" height="320" aria-label="Paint area: left ball 1, right ball 2" hidden></canvas>
     <div class="zeile" id="malfarben"></div>
     <div class="zeile">
       <input type="color" id="eigene" value="#ff8a14" aria-label="Own paint colour">
@@ -275,30 +287,60 @@ function drawGrid(c, frame, gap) {
     if (r + gg + b === 0) { g.strokeStyle = "#1b2130"; g.strokeRect(px + 1.5, y * ch + 1.5, cw - 3, ch - 3); }
   }
 }
-function drawBalls(c, frame, bright) {   // two round balls; every column is one stripe around the ball
-  const g = c.getContext("2d"), r = c.height * .42, f = bright / 100;
-  g.fillStyle = "#05070d"; g.fillRect(0, 0, c.width, c.height);
+// Ball preview: every point is a round LED; 14 columns once around each ball, 10 rows from top to bottom.
+// The back is hidden, the edge darker; "rot" turns the balls, "mix" fades into the next picture (smooth fades).
+const FRONT = 3.5;                                    // column that faces the viewer at rot = 0 (tune after the measuring film)
+function drawBalls(c, frame, bright, rot = 0, next = null, mix = 0, hits = null) {
+  const g = c.getContext("2d"), W = c.width, Hc = c.height, R = Hc * .4, f = bright / 100;
+  g.fillStyle = "#05070d"; g.fillRect(0, 0, W, Hc);
   [0, 1].forEach((k) => {
-    const cx = c.width * (k ? .74 : .26), cy = c.height / 2;
-    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
-    for (let x = 0; x < 14; x++) for (let y = 0; y < H; y++) {
-      const a = (x / 14) * Math.PI * 2 - Math.PI / 2, a2 = ((x + 1) / 14) * Math.PI * 2 - Math.PI / 2;
-      if (Math.cos((a + a2) / 2) < -.15) continue;   // back side hidden
-      const x1 = cx + Math.sin(a) * r, x2 = cx + Math.sin(a2) * r;
-      const [rr, gg, bb] = pixel(frame, k * 14 + x, y);
-      g.fillStyle = `rgb(${rr * f},${gg * f},${bb * f})`;
-      g.fillRect(Math.min(x1, x2), cy - r + y * (2 * r / H), Math.abs(x2 - x1) + .6, 2 * r / H + .6);
+    const cx = W * (k ? .74 : .26), cy = Hc / 2;
+    const koerper = g.createRadialGradient(cx - R * .25, cy - R * .3, R * .05, cx, cy, R);
+    koerper.addColorStop(0, "#1a1f2d"); koerper.addColorStop(.7, "#0b0e16"); koerper.addColorStop(1, "#05070d");
+    g.fillStyle = koerper; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    const dots = [];
+    for (let y = 0; y < H; y++) {
+      const b = ((y + .5) / H - .5) * Math.PI * .8;
+      for (let x = 0; x < 14; x++) {
+        const a = (x - FRONT) / 14 * Math.PI * 2 + rot, front = Math.cos(a);
+        if (front < .08) continue;
+        let p = pixel(frame, k * 14 + x, y);
+        if (next && mix > 0) { const q = pixel(next, k * 14 + x, y); p = p.map((v, i) => v * (1 - mix) + q[i] * mix); }
+        const light = f * (.5 + .5 * front), rgb = p.map((v) => Math.round(Math.min(255, v * light)));
+        const step = Math.min(2 * Math.PI * R * Math.cos(b) / 14, R * Math.PI * .8 / H);
+        const d = Math.max(2, step * .62 * (.55 + .45 * front));
+        dots.push({ x: cx + R * Math.cos(b) * Math.sin(a), y: cy + R * Math.sin(b), d, rgb, lum: (rgb[0] + rgb[1] + rgb[2]) / 765, k, col: x, row: y });
+      }
     }
-    const glanz = g.createRadialGradient(cx - r * .35, cy - r * .35, r * .1, cx, cy, r);
-    glanz.addColorStop(0, "rgba(255,255,255,.18)"); glanz.addColorStop(1, "rgba(0,0,0,.35)");
-    g.fillStyle = glanz; g.fillRect(cx - r, cy - r, 2 * r, 2 * r); g.restore();
+    for (const t of dots) if (t.lum > .06) {          // glow first, so the dots stay crisp on top
+      const glow = g.createRadialGradient(t.x, t.y, 0, t.x, t.y, t.d * 1.7);
+      glow.addColorStop(0, `rgba(${t.rgb.join(",")},${Math.min(.55, .2 + t.lum)})`); glow.addColorStop(1, `rgba(${t.rgb.join(",")},0)`);
+      g.fillStyle = glow; g.beginPath(); g.arc(t.x, t.y, t.d * 1.7, 0, Math.PI * 2); g.fill();
+    }
+    for (const t of dots) {
+      g.beginPath(); g.arc(t.x, t.y, t.d / 2, 0, Math.PI * 2);
+      if (t.lum > .02) { g.fillStyle = `rgb(${t.rgb.join(",")})`; g.fill(); }
+      else { g.strokeStyle = "#181d2a"; g.lineWidth = 1; g.stroke(); }
+      if (hits) hits.push(t);
+    }
+    const glanz = g.createRadialGradient(cx - R * .4, cy - R * .45, 0, cx - R * .4, cy - R * .45, R * .7);
+    glanz.addColorStop(0, "rgba(255,255,255,.13)"); glanz.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = glanz; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
   });
 }
 let previewStart = performance.now(), tileCanvases = [];
+let lastTiles = 0;
 function previewLoop(t) {
-  const fr = shownFrames(), n = fr.length, i = Math.floor((t - previewStart) / speedMs(F.speed)) % n;
-  drawBalls($("vorschau"), fr[i] || empty(), F.bright);
-  for (const [c, name] of tileCanvases) { const tf = TILES[name]; drawBalls(c, tf.frames[Math.floor(t / speedMs(tf.speed)) % tf.frames.length], 90); }
+  const fr = shownFrames(), n = fr.length, pos = (t - previewStart) / speedMs(F.speed), i = Math.floor(pos) % n;
+  const ruhig = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  drawBalls($("vorschau"), fr[i] || empty(), F.bright, ruhig ? 0 : Math.sin(t / 6000) * .9, F.soft ? fr[(i + 1) % n] : null, pos % 1);
+  if (t - lastTiles > 80) {                         // the small tiles need fewer frames
+    lastTiles = t;
+    for (const [c, name] of tileCanvases) {
+      const tf = TILES[name], tp = t / speedMs(tf.speed), ti = Math.floor(tp) % tf.frames.length;
+      drawBalls(c, tf.frames[ti], 90, 0, tf.soft ? tf.frames[(ti + 1) % tf.frames.length] : null, tp % 1);
+    }
+  }
   requestAnimationFrame(previewLoop);
 }
 
@@ -335,7 +377,7 @@ function render() {
   })());
   $("tempo").value = F.speed; $("hell").value = F.bright; $("weich").checked = F.soft;
   // painter
-  drawGrid($("flaeche"), F.frames[F.nr], 24);
+  malZeichnen();
   $("malfarben").replaceChildren(...PALETTE.map((p) => {
     const b = document.createElement("button");
     b.className = "malfarbe" + (p === F.colour && F.tool === "malen" ? " an" : "");
@@ -379,17 +421,38 @@ function paintAt([x, y]) {
     }
   } else for (const tx of targets) f = setPixel(f, tx, y, hex);
   if (f === F.frames[F.nr]) return;
-  F.frames[F.nr] = f; F.wahl = ""; drawGrid($("flaeche"), f, 24);
+  F.frames[F.nr] = f; F.wahl = ""; malZeichnen();
+}
+// Painting on the balls: tap or drag over the dots; ‹ › turns the balls to reach the back.
+const MAL = { kugel: true, rot: 0, hits: [] };
+function malZeichnen() {
+  $("kugelmal").hidden = !MAL.kugel; $("drehen").hidden = !MAL.kugel; $("flaeche").hidden = MAL.kugel;
+  $("ansicht-kugel").classList.toggle("an", MAL.kugel); $("ansicht-flach").classList.toggle("an", !MAL.kugel);
+  if (MAL.kugel) { MAL.hits = []; drawBalls($("kugelmal"), F.frames[F.nr], 100, MAL.rot, null, 0, MAL.hits); }
+  else drawGrid($("flaeche"), F.frames[F.nr], 24);
+}
+function dotAt(e) {
+  const c = $("kugelmal"), r = c.getBoundingClientRect(), sx = c.width / r.width;
+  const px = (e.clientX - r.left) * sx, py = (e.clientY - r.top) * sx;
+  let best = null, bd = Infinity;
+  for (const t of MAL.hits) { const d = Math.hypot(t.x - px, t.y - py); if (d < bd) { bd = d; best = t; } }
+  return best && bd < Math.max(best.d, 14) ? [best.k * 14 + best.col, best.row] : null;
 }
 let dragging = false;
-$("flaeche").addEventListener("pointerdown", (e) => {
-  const p = cellAt(e); if (!p) return;
-  $("flaeche").setPointerCapture(e.pointerId);
-  F.undo.push(F.frames.slice()); F.undo = F.undo.slice(-30);
-  dragging = F.tool !== "fuellen"; paintAt(p);
-});
-$("flaeche").addEventListener("pointermove", (e) => { if (dragging) { const p = cellAt(e); if (p) paintAt(p); } });
-$("flaeche").addEventListener("pointerup", () => { dragging = false; render(); });
+for (const [id, finde] of [["flaeche", cellAt], ["kugelmal", dotAt]]) {
+  $(id).addEventListener("pointerdown", (e) => {
+    const p = finde(e); if (!p) return;
+    $(id).setPointerCapture(e.pointerId);
+    F.undo.push(F.frames.slice()); F.undo = F.undo.slice(-30);
+    dragging = F.tool !== "fuellen"; paintAt(p);
+  });
+  $(id).addEventListener("pointermove", (e) => { if (dragging) { const p = finde(e); if (p) paintAt(p); } });
+  $(id).addEventListener("pointerup", () => { dragging = false; render(); });
+}
+$("ansicht-kugel").addEventListener("click", () => { MAL.kugel = true; malZeichnen(); });
+$("ansicht-flach").addEventListener("click", () => { MAL.kugel = false; malZeichnen(); });
+$("dreh-l").addEventListener("click", () => { MAL.rot -= Math.PI * 2 / 14; malZeichnen(); });
+$("dreh-r").addEventListener("click", () => { MAL.rot += Math.PI * 2 / 14; malZeichnen(); });
 $("eigene").addEventListener("input", (e) => { F.colour = e.target.value.slice(1); F.tool = "malen"; render(); });
 document.querySelectorAll("[data-werkzeug]").forEach((b) => b.addEventListener("click", () => { F.tool = b.dataset.werkzeug; render(); }));
 $("gleich").addEventListener("change", (e) => { F.same = e.target.checked; render(); });

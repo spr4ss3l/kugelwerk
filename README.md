@@ -21,7 +21,8 @@ Also on the page:
 - **Colour** – every effect in any colour (sparkle in blue, fire in green …)
 - **Speed & brightness** sliders, smooth fades on/off
 - **📷 Your picture** – any photo or emoji picture becomes a 14 × 10 picture on both balls
-- **✏️ Paint yourself** – every LED, up to 10 pictures as an animation
+- **🔮 Live ball preview** – both balls with round glowing LEDs, turning slowly, at the real speed and with fades
+- **✏️ Paint yourself** – tap the LEDs right on the balls (turn them to reach the back) or paint flat; up to 10 pictures as an animation
 - **🔗 Share** – the whole effect is inside the link; whoever opens it can put it on their own lamp
 
 iPhone browsers do not support Web Bluetooth. The page has to be served over https (GitHub Pages is fine).
